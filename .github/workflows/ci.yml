@@ -13,17 +13,22 @@ on:
 
 permissions:
   contents: read
+  id-token: write # Needed for OIDC federation to Azure (Key Vault access)
 
 env:
   TEST_OUTPUT_DIRECTORY: ./test/results
   TEST_OUTPUT_FILE: pester-testresults.xml
   TEST_INTEGRATION_OUTPUT_FILE: integration-testresults.xml
-  # These were pipeline variables in Azure DevOps; TEST_APP_CERT must be
-  # configured as a repository secret (base64 PFX certificate for the test
-  # app, from the former CI-AutoGraphPS-SDK key vault secret
-  # CI-AutoGraph-App-Certificate).
+  # These were pipeline variables in Azure DevOps.
   TEST_APPID: 7cb1941c-080a-406a-8d4c-0bd8b06c37c9
   TEST_APPTENANT: cb494bd3-5606-4ab6-bc24-d8187b172b2b
+  # The test app's base64 PFX certificate lives in Azure Key Vault (secret
+  # CI-AutoGraphPS-App-Certificate2 in the CI-AutoGraphPS-SDK vault) and is
+  # fetched at run time via OIDC federation -- no stored credentials.
+  AZURE_TENANT_ID: cb494bd3-5606-4ab6-bc24-d8187b172b2b
+  AZURE_USER_ASSIGNED_IDENTITY_CLIENT_ID: cc5491d9-4d7e-43ab-b857-f3da63b8a4a6
+  AZURE_KEYVAULT_NAME: CI-AutoGraphPS-SDK
+  AZURE_KEYVAULT_SECRET_NAME: CI-AutoGraphPS-App-Certificate2
 
 jobs:
   BuildWithTests:
@@ -101,13 +106,30 @@ jobs:
         if: runner.os != 'Windows' # Only needed on Linux to avoid hangs
         run: ./build/Init-DirectTestRun.ps1 -verbose; Invoke-Pester -OutputFile "$($env:TEST_OUTPUT_DIRECTORY)/$($env:TEST_OUTPUT_FILE)" -OutputFormat NUnitXml
 
+      - name: Azure login (OIDC federation)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_USER_ASSIGNED_IDENTITY_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: 439deb75-e36b-4569-b075-f2c2448e8a3e
+
+      - name: Fetch test app certificate from Key Vault
+        # Replaces the AzureKeyVault@2 task from Azure DevOps. The managed
+        # identity is federated with GitHub's OIDC issuer, so no stored
+        # credentials are needed.
+        run: |
+          $secret = az keyvault secret show --vault-name $env:AZURE_KEYVAULT_NAME --name $env:AZURE_KEYVAULT_SECRET_NAME --query value -o tsv
+          if (-not $secret) {
+            Write-Error "Could not retrieve secret '$($env:AZURE_KEYVAULT_SECRET_NAME)' from key vault '$($env:AZURE_KEYVAULT_NAME)'."
+            exit 1
+          }
+
+          # Mask so the certificate never appears in logs.
+          Write-Host "::add-mask::$secret"
+          "CI_BASE64_TEST_APP_CERT=$secret" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        shell: pwsh
+
       - name: Run integration tests
-        # The certificate secret came from Azure Key Vault in Azure DevOps;
-        # it's provided here via the TEST_APP_CERT repository secret. The
-        # integration tests are skipped when the secret is not configured.
-        if: ${{ env.TEST_APP_CERT != '' }}
-        env:
-          CI_BASE64_TEST_APP_CERT: ${{ secrets.TEST_APP_CERT }}
         run: ./test/CI/RunIntegrationTests.ps1 -TestRoot test -TestAppId $env:TEST_APPID -TestAppTenant $env:TEST_APPTENANT -CIBase64TestAppCert $env:CI_BASE64_TEST_APP_CERT -TestParamsPassThru @{OutputFile="$($env:TEST_OUTPUT_DIRECTORY)/$($env:TEST_INTEGRATION_OUTPUT_FILE)";OutputFormat="NUnitXml"} -verbose
 
       - name: Upload test results
