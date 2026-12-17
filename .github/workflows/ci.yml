@@ -1,0 +1,137 @@
+# Unit test workflow for the AutoGraph PowerShell module.
+# Migrated from Azure DevOps (azure-pipelines.yml).
+# Uses the Pester test framework to execute unit tests for the module.
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TEST_OUTPUT_DIRECTORY: ./test/results
+  TEST_OUTPUT_FILE: pester-testresults.xml
+  TEST_INTEGRATION_OUTPUT_FILE: integration-testresults.xml
+  # These were pipeline variables in Azure DevOps; TEST_APP_CERT must be
+  # configured as a repository secret (base64 PFX certificate for the test
+  # app, from the former CI-AutoGraphPS-SDK key vault secret
+  # CI-AutoGraph-App-Certificate).
+  TEST_APPID: 7cb1941c-080a-406a-8d4c-0bd8b06c37c9
+  TEST_APPTENANT: cb494bd3-5606-4ab6-bc24-d8187b172b2b
+
+jobs:
+  BuildWithTests:
+    name: 'Build and test PowerShell module (${{ matrix.name }})'
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    strategy:
+      matrix:
+        include:
+          - name: PowerShellDesktop
+            os: windows-latest
+            shell: powershell
+            # The dev module publish step always used Windows PowerShell
+            # (pwsh: false) in the Azure DevOps pipeline.
+            publishShell: powershell
+          - name: PowerShellCoreWindows
+            os: windows-latest
+            shell: pwsh
+            publishShell: powershell
+          - name: PowerShellCoreUbuntu
+            os: ubuntu-latest
+            shell: pwsh
+            publishShell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show current PowerShell version information
+        run: echo $PSVersionTable
+
+      - name: Ensure NuGet package provider is available (Windows PowerShell)
+        if: matrix.shell == 'powershell'
+        run: Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser
+
+      - name: Get original Pester test framework module version
+        run: Get-Module Pester -ListAvailable
+
+      - name: Install Pester test framework required version
+        # -AllowClobber -SkipPublisherCheck are needed on Windows because the
+        # runners ship a newer signed Pester that conflicts with 4.8.1 (the
+        # build scripts use the same flags for this reason).
+        run: Install-Module Pester -RequiredVersion 4.8.1 -scope currentuser -force -AllowClobber -SkipPublisherCheck
+
+      - name: Get updated Pester test framework module version
+        run: Get-Module Pester -ListAvailable
+
+      - name: Clean build
+        run: ./build/clean-build.ps1
+
+      - name: Install and configure build tools
+        run: ./build/configure-tools.ps1 -Force -Verbose
+
+      - name: Install .net dependencies
+        run: ./build/configure-tools.ps1; ./build/install.ps1
+
+      - name: Build module package
+        run: ./build/configure-tools.ps1; ./build/build-package.ps1 -verbose
+
+      - name: Publish module for local testing
+        # Step-level 'shell' does not accept the matrix context, so invoke
+        # the target PowerShell executable explicitly (Windows PowerShell,
+        # as in the original Azure DevOps pipeline's pwsh: false).
+        run: ${{ matrix.publishShell }} -NoProfile -Command '. ./build/configure-tools.ps1; ./build/publish-moduletodev.ps1' # Creates .devmodule directory
+
+      - name: Create test output directory
+        run: . ./build/common-build-functions.ps1; psmkdir -name $env:TEST_OUTPUT_DIRECTORY
+
+      - name: Run tests
+        if: runner.os == 'Windows' # Only on Windows because this hangs on Linux
+        run: si env:TEST_OUTPUT_PATH "$($env:TEST_OUTPUT_DIRECTORY)/$($env:TEST_OUTPUT_FILE)"; ./build/import-devmodule.ps1 -initialcommand 'Invoke-Pester -OutputFile $env:TEST_OUTPUT_PATH -OutputFormat NUnitXml' -Wait -ReuseConsole
+
+      - name: Run tests directly
+        if: runner.os != 'Windows' # Only needed on Linux to avoid hangs
+        run: ./build/Init-DirectTestRun.ps1 -verbose; Invoke-Pester -OutputFile "$($env:TEST_OUTPUT_DIRECTORY)/$($env:TEST_OUTPUT_FILE)" -OutputFormat NUnitXml
+
+      - name: Run integration tests
+        # The certificate secret came from Azure Key Vault in Azure DevOps;
+        # it's provided here via the TEST_APP_CERT repository secret. The
+        # integration tests are skipped when the secret is not configured.
+        if: ${{ env.TEST_APP_CERT != '' }}
+        env:
+          CI_BASE64_TEST_APP_CERT: ${{ secrets.TEST_APP_CERT }}
+        run: ./test/CI/RunIntegrationTests.ps1 -TestRoot test -TestAppId $env:TEST_APPID -TestAppTenant $env:TEST_APPTENANT -CIBase64TestAppCert $env:CI_BASE64_TEST_APP_CERT -TestParamsPassThru @{OutputFile="$($env:TEST_OUTPUT_DIRECTORY)/$($env:TEST_INTEGRATION_OUTPUT_FILE)";OutputFormat="NUnitXml"} -verbose
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.name }}
+          path: |
+            ${{ env.TEST_OUTPUT_DIRECTORY }}/${{ env.TEST_OUTPUT_FILE }}
+            ${{ env.TEST_OUTPUT_DIRECTORY }}/${{ env.TEST_INTEGRATION_OUTPUT_FILE }}
+          if-no-files-found: warn
+
+      - name: Verify test results
+        # Pester 4 emits NUnit 2.5 XML, which test-reporter actions can't parse,
+        # and the Windows test step runs Pester in a child process whose exit
+        # code doesn't reflect test results. So mirror Azure DevOps'
+        # PublishTestResults/failTaskOnFailedTests by checking the XML directly.
+        if: ${{ !cancelled() }}
+        run: |
+          $results = [xml] (Get-Content "$env:TEST_OUTPUT_DIRECTORY/$env:TEST_OUTPUT_FILE")
+          $suite = $results.'test-results'
+          Write-Host "Pester results: total=$($suite.total), failures=$($suite.failures), errors=$($suite.errors), skipped=$($suite.skipped)"
+
+          if ([int]$suite.failures -gt 0 -or [int]$suite.errors -gt 0) {
+            Write-Error "Tests failed - see the uploaded test results artifact for details."
+            exit 1
+          }
