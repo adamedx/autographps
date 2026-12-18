@@ -12,7 +12,7 @@
 RootModule = 'autographps.psm1'
 
 # Version number of this module.
-ModuleVersion = '0.44.0'
+ModuleVersion = '0.45.0'
 
 # Supported PSEditions
 CompatiblePSEditions = @('Desktop', 'Core')
@@ -27,7 +27,7 @@ Author = 'Adam Edwards'
 CompanyName = 'Modulus Group'
 
 # Copyright statement for this module
-Copyright = '(c) 2024 Adam Edwards.'
+Copyright = '(c) 2026 Adam Edwards.'
 
 # Description of the functionality provided by this module
 Description = 'The friendly, scriptable Graph Explorer CLI for automating the Microsoft Graph'
@@ -67,7 +67,7 @@ FormatsToProcess = @('./src/cmdlets/common/AutoGraphFormats.ps1xml', './src/comm
 
 # Modules to import as nested modules of the module specified in RootModule/ModuleToProcess
 NestedModules = @(
-    @{ModuleName='autographps-sdk';ModuleVersion='0.32.0';Guid='4d32f054-da30-4af7-b2cc-af53fb6cb1b6'}
+    @{ModuleName='autographps-sdk';ModuleVersion='0.33.0';Guid='4d32f054-da30-4af7-b2cc-af53fb6cb1b6'}
     @{ModuleName='scriptclass';ModuleVersion='0.20.3';Guid='9b0f5599-0498-459c-9a47-125787b1af19'}
     @{ModuleName='ThreadJob';ModuleVersion='2.0.3';Guid='0e7b895d-2fec-43f7-8cae-11e8d16f6e40'}
 )
@@ -239,7 +239,7 @@ PrivateData = @{
     PSData = @{
 
         # Tags applied to this module. These help with module discovery in online galleries.
-        Tags = @('MSGraph', 'Graph', 'AADGraph', 'Azure', 'MicrosoftGraph', 'Microsoft-Graph', 'MS-Graph', 'AAD-Graph', 'Entra', 'GraphExplorer', 'REST', 'CRUD', 'GraphAPI', 'autograph', 'poshgraph', 'PSEdition_Core', 'PSEdition_Desktop', 'Windows', 'Linux', 'MacOS')
+        Tags = @('MSGraph', 'Graph', 'AADGraph', 'Azure', 'MicrosoftGraph', 'Microsoft-Graph', 'MS-Graph', 'Entra', 'GraphExplorer', 'REST', 'GraphAPI', 'autograph', 'poshgraph', 'PSEdition_Core', 'PSEdition_Desktop', 'Windows', 'Linux', 'MacOS')
 
         # A URL to the license for this module.
         LicenseUri = 'http://www.apache.org/licenses/LICENSE-2.0'
@@ -256,29 +256,27 @@ PrivateData = @{
 
         # ReleaseNotes of this module
         ReleaseNotes = @'
-## AutoGraphPS 0.44.0 Release Notes
+## AutoGraphPS 0.45.0 Release Notes
 
-Update to new AutoGraphPS-SDK, MSAL, new app id, authentication broker improvements.
+Update to new AutoGraphPS-SDK, MSAL versions
 
 ### New dependencies
 
-* AutoGraphPS-SDK 0.32.0
-* Microsoft.Identity.Client 4.66.1 -- i.e. MSAL
-* New optional dependency Microsoft.Identity.Client.Broker 4.66.1 for authentication broker support (Windows only)
+* AutoGraphPS-SDK 0.33.0
+* Microsoft.Identity.Client 4.94.0 -- i.e. MSAL
+* Microsoft.Identity.Client.Broker 4.94.0 for authentication broker support (Windows only)
 
 ### Breaking changes
 
-* New default app id (client id) for the module has been changed: A new application id, c98eb929-2053-4b03-b680-a5efcbd59035 is the default. This change is inherited from the updated AutoGraphPS-SDK module dependency.
+None.
 
 ### New features
 
-* Authentication broker support -- use the `get-help` command with the `Connect-GraphApi` and `New-GraphConnection` commands for details on the `UseBroker` parameter supported by these commands (and associated settings configuration) from the AutoGraphPS-SDK dependency.
+None.
 
 ### Fixed defects
 
-* Fixed metadata download deadlock impacting type-related commands like Get-GraphType, New-Graph, etc. due to a PowerShell Core bug in ThreadJob exposed by ScriptClass. The issue was a race condition most likely encountered in niche cases like using multiple graphs at once or running tests against the type commands. The fix was a workarond to avoid the condition. See this ScriptClass issue for more details: https://github.com/adamedx/scriptclass/issues/40.
-* Replaced outdated references to Azure Active Directory / AAD with Entra ID
-* See fixes in the updated version of AutoGraphPS-SDK
+* Includes fixes from AutoGraphPS-SDK 0.33.0
 
 '@
     } # End of PSData hashtable

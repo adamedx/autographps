@@ -17,6 +17,45 @@ param([switch] $clean)
 
 . "$psscriptroot/common-build-functions.ps1"
 
+function Get-LibraryPackageVersion {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string] $LibraryPath,
+        [Parameter(Mandatory = $true)]
+        [string] $PackagesRoot
+    )
+
+    # NuGet package directories under the packages root are laid out either as
+    # '<package-id>\<version>' or '<package-id>.<version>' depending on the
+    # NuGet version used for the restore. When more than one version of a
+    # package is present, the highest version is the one NuGet's resolution
+    # selects, so extract it here for use in tie-breaking library selection.
+    $relativePath = $LibraryPath.Substring($PackagesRoot.Length).TrimStart('\', '/')
+    $pathSegments = $relativePath -split '[\\/]'
+
+    # Collect candidate version strings, starting with the '<version>' directory
+    # used by the '<package-id>\<version>' layout
+    $versionStrings = @()
+
+    if ( $pathSegments.Length -ge 2 ) {
+        $versionStrings += $pathSegments[1]
+    }
+
+    if ( $pathSegments[0] -match '^(?<id>.+?)\.(?<version>\d+(\.\d+)+.*)$' ) {
+        $versionStrings += $Matches['version']
+    }
+
+    foreach ( $versionString in $versionStrings ) {
+        $version = $null
+
+        if ( [Version]::TryParse($versionString, [ref] $version) ) {
+            return $version
+        }
+    }
+
+    return $null
+}
+
 function InstallDependencies($clean) {
     $appRoot = join-path $psscriptroot '..'
     $packagesDestination = join-path $appRoot lib
@@ -137,17 +176,20 @@ function InstallDependencies($clean) {
                 $libraryPlatform = $sourceLibrary.Directory.Name
                 $alternatePlatforms = $compatiblePlatforms[$platform]
 
-                $compatibilityIndex = if ( $libraryPlatform -eq $platform ) {
-                    -1
+                $compatibilityIndex = $null
+
+                if ( $libraryPlatform -eq $platform ) {
+                    $compatibilityIndex = -1
                 } elseif ( $alternatePlatforms ) {
-                    # Consider any alternate platforms
-                    if ( $alternatePlatforms[$libraryPlatform] ) {
-                        $foundIndex = $alternatePlatforms.IndexOf($libraryPlatform)
-                        if ( $foundIndex -ne -1 ) {
-                            $foundIndex
-                        } else {
-                            throw "A library was chosen that should exist under allowed compatible platforms but was not found in the compatible platforms list"
-                        }
+                    if ( $alternatePlatforms -contains $libraryPlatform ) {
+                        # Consider any alternate platforms, preferring those listed first
+                        $compatibilityIndex = $alternatePlatforms.IndexOf($libraryPlatform)
+                    } elseif ( $libraryPlatform -eq 'native' ) {
+                        # Native libraries are not platform-specific and have unique file
+                        # names, so they carry no platform preference of their own
+                        $compatibilityIndex = $alternatePlatforms.Count
+                    } else {
+                        continue
                     }
                 } else {
                     continue
@@ -156,14 +198,33 @@ function InstallDependencies($clean) {
                 $libraryKey = "$($platform):$($sourceLibrary.Name)"
                 $compatibleLibrary = $libraryToDestination[$libraryKey]
 
+                # When more than one version of a package is present under the packages
+                # source root, the highest version is the one NuGet's resolution selects,
+                # so use the package version to break ties between candidates with equal
+                # compatibility
+                $candidatePackageVersion = Get-LibraryPackageVersion $sourceLibrary.FullName $packagesTempSource
+
                 if ( $compatibleLibrary ) {
                     # If a different version of this library has already been selected, then check to see if the version currently
                     # under consideration is a better match based on compability precedence. Otherwise, no change is needed and
                     # the previously chosen library can remain as the best option
+                    $preferCandidate = $false
+
                     if ( $compatibilityIndex -lt $compatibleLibrary.CompatibilityIndex ) {
+                        $preferCandidate = $true
+                    } elseif ( $compatibilityIndex -eq $compatibleLibrary.CompatibilityIndex ) {
+                        if ( $candidatePackageVersion ) {
+                            if ( ! $compatibleLibrary.PackageVersion -or $candidatePackageVersion -gt $compatibleLibrary.PackageVersion ) {
+                                $preferCandidate = $true
+                            }
+                        }
+                    }
+
+                    if ( $preferCandidate ) {
                         $compatibleLibrary.OriginalPlatform = $platform
                         $compatibleLibrary.CompatibilityIndex = $compatibilityIndex
                         $compatibleLibrary.SourceLibraryPath = $sourceLibrary.FullName
+                        $compatibleLibrary.PackageVersion = $candidatePackageVersion
                     }
                 } else {
                     $libraryToDestination.Add(
@@ -172,6 +233,7 @@ function InstallDependencies($clean) {
                             OriginalPlatform = $platform
                             CompatibilityIndex = $compatibilityIndex
                             SourceLibraryPath = $sourceLibrary.FullName
+                            PackageVersion = $candidatePackageVersion
                         }
                     )
                 }
