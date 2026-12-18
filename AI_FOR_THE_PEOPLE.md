@@ -93,6 +93,7 @@ Even unintentional harm at a scale that impacts the social fabric must be preven
 * Large-scale replacement of human employment or devaluing of labor
 * Decision-making in any business or profession that requires accreditation
 * Approving changes to software systems, financial systems, or any systems in regulated institutions
+* Wastefully using language models to compute answers that could have been obtained using must less environmentally and monetarily costly through deterministic (human or even AI generated) code.
 * Published academic journal papers must be fully human-authored; their discoveries such as proofs must be comprehensible by other humans and cannot simply e AI generated results without human comprehension
 * Generating software that is not fully understood by a human-based institution or individual human used in businesses or by the public -- there is no accountability without understanding and control
 * Operating machinery capable of causing physical injury
