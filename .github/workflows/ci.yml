@@ -146,14 +146,28 @@ jobs:
         # Pester 4 emits NUnit 2.5 XML, which test-reporter actions can't parse,
         # and the Windows test step runs Pester in a child process whose exit
         # code doesn't reflect test results. So mirror Azure DevOps'
-        # PublishTestResults/failTaskOnFailedTests by checking the XML directly.
+        # PublishTestResults/failTaskOnFailedTests by checking the XML directly
+        # for both the unit and integration test result files.
         if: ${{ !cancelled() }}
         run: |
-          $results = [xml] (Get-Content "$env:TEST_OUTPUT_DIRECTORY/$env:TEST_OUTPUT_FILE")
-          $suite = $results.'test-results'
-          Write-Host "Pester results: total=$($suite.total), failures=$($suite.failures), errors=$($suite.errors), skipped=$($suite.skipped)"
+          $testsFailed = $false
+          foreach ($file in @($env:TEST_OUTPUT_FILE, $env:TEST_INTEGRATION_OUTPUT_FILE)) {
+            $path = "$env:TEST_OUTPUT_DIRECTORY/$file"
+            if (-not (Test-Path $path)) {
+              Write-Warning "No test results file found at $path"
+              continue
+            }
 
-          if ([int]$suite.failures -gt 0 -or [int]$suite.errors -gt 0) {
-            Write-Error "Tests failed - see the uploaded test results artifact for details."
+            $results = [xml] (Get-Content $path)
+            $suite = $results.'test-results'
+            Write-Host "Pester results ($file): total=$($suite.total), failures=$($suite.failures), errors=$($suite.errors), skipped=$($suite.skipped)"
+
+            if ([int]$suite.failures -gt 0 -or [int]$suite.errors -gt 0) {
+              Write-Host "Tests failed ($file) - see the uploaded test results artifact for details."
+              $testsFailed = $true
+            }
+          }
+
+          if ($testsFailed) {
             exit 1
           }

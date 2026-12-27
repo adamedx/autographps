@@ -33,14 +33,60 @@ Describe "The GraphResponseObject type" {
             $newApp = New-GraphApplication -Name $testAppName -Tags $appTags
             $newApp.DisplayName | Should Be $testAppName
             Get-GraphApplication $newApp.AppId | Should Not Be $null
-            { $newApp | Remove-GraphItem } | Should Not Throw
 
-            # Use SilentlyContinue below due to issues with Ignore on Windows PowerShell (not Core)
-            Get-GraphApplication $newApp.AppId -erroraction silentlycontinue | Should Be $null
+            # Microsoft Graph application operations are eventually consistent,
+            # so a DELETE issued immediately after creation can return 404
+            # before the creation has replicated, and a deletion may not be
+            # visible to subsequent GETs for a short time. Retry/tolerate
+            # accordingly rather than racing the directory service.
+            $deleteSucceeded = $false
+            $deleteAttempts = 0
+            while ( ! $deleteSucceeded -and $deleteAttempts -lt 6 ) {
+                $deleteAttempts++
+                try {
+                    $newApp | Remove-GraphItem -erroraction stop
+                    $deleteSucceeded = $true
+                } catch {
+                    if ( ! ( $_.exception.message -match 'ResourceNotFound|404' ) ) {
+                        throw
+                    }
+
+                    # The resource may already be gone -- or the delete may not
+                    # have taken effect yet; check and retry if it still exists.
+                    Start-Sleep -Seconds 3
+                    if ( ! (Get-GraphApplication $newApp.AppId -erroraction silentlycontinue) ) {
+                        $deleteSucceeded = $true
+                    }
+                }
+            }
+
+            $deleteSucceeded | Should Be $true
+
+            # Poll until the deletion is visible (bounded wait for eventual consistency)
+            $appIsGone = $false
+            $deleteVisibilityDeadline = (Get-Date).AddSeconds(60)
+            while ( (Get-Date) -lt $deleteVisibilityDeadline ) {
+                if ( ! (Get-GraphApplication $newApp.AppId -erroraction silentlycontinue) ) {
+                    $appIsGone = $true
+                    break
+                }
+
+                Start-Sleep -Seconds 2
+            }
+
+            $appIsGone | Should Be $true
         }
 
         AfterAll {
-            Get-GraphApplication -Tags $thisTestInstanceId | Remove-GraphItem
+            # Tolerate resources that are already deleted -- the test itself may
+            # have deleted them, and re-deleting returns 404.
+            try {
+                Get-GraphApplication -Tags $thisTestInstanceId | Remove-GraphItem -erroraction stop
+            } catch {
+                if ( ! ( $_.exception.message -match 'ResourceNotFound|404' ) ) {
+                    throw
+                }
+            }
         }
     }
 }
