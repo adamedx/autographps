@@ -12,7 +12,7 @@
 RootModule = 'autographps.psm1'
 
 # Version number of this module.
-ModuleVersion = '0.45.0'
+ModuleVersion = '0.46.0'
 
 # Supported PSEditions
 CompatiblePSEditions = @('Desktop', 'Core')
@@ -67,7 +67,7 @@ FormatsToProcess = @('./src/cmdlets/common/AutoGraphFormats.ps1xml', './src/comm
 
 # Modules to import as nested modules of the module specified in RootModule/ModuleToProcess
 NestedModules = @(
-    @{ModuleName='autographps-sdk';ModuleVersion='0.33.0';Guid='4d32f054-da30-4af7-b2cc-af53fb6cb1b6'}
+    @{ModuleName='autographps-sdk';ModuleVersion='0.34.0';Guid='4d32f054-da30-4af7-b2cc-af53fb6cb1b6'}
     @{ModuleName='scriptclass';ModuleVersion='0.20.3';Guid='9b0f5599-0498-459c-9a47-125787b1af19'}
     @{ModuleName='ThreadJob';ModuleVersion='2.0.3';Guid='0e7b895d-2fec-43f7-8cae-11e8d16f6e40'}
 )
@@ -256,15 +256,13 @@ PrivateData = @{
 
         # ReleaseNotes of this module
         ReleaseNotes = @'
-## AutoGraphPS 0.45.0 Release Notes
+## AutoGraphPS 0.46.0 Release Notes
 
-Update to new AutoGraphPS-SDK, MSAL versions
+Update to new AutoGraphPS-SDK for defects.
 
 ### New dependencies
 
-* AutoGraphPS-SDK 0.33.0
-* Microsoft.Identity.Client 4.94.0 -- i.e. MSAL
-* Microsoft.Identity.Client.Broker 4.94.0 for authentication broker support (Windows only)
+* AutoGraphPS-SDK 0.34.0
 
 ### Breaking changes
 
@@ -272,11 +270,16 @@ None.
 
 ### New features
 
-None.
+* Minor features from AutoGraphPS-SDK 0.34.0:
+  * UseDeviceCodeSignin alias for NoBrowserSigninUi parameter for Connect-GraphApi command
+  * UseDeviceCodeSignin alias for NoBrowserSigninUi parameter for New-GraphConnection command
 
 ### Fixed defects
 
-* Includes fixes from AutoGraphPS-SDK 0.33.0
+* Includes fixes from AutoGraphPS-SDK 0.34.0:
+  * The NoBrowserSigninUi parameter of Connect-GraphApi used to force device code flow sign-in caused a crash on PowerShell 7 (PowerShell 5 was not impacted). This has been fixed.
+  * The NoBrowserSigninUi parameter used to specify DeviceCodeSIgnin had no effect because it was being ignored
+
 
 '@
     } # End of PSData hashtable
