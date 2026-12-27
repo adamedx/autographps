@@ -72,5 +72,15 @@ if ( $appCert ) {
 
 & $psscriptroot/../Initialize-IntegrationTestEnvironment.ps1 @testParams
 
-Invoke-Pester -Script $targetRootPath @TestParamsPassThru
+$result = Invoke-Pester -Script $targetRootPath @TestParamsPassThru -PassThru
+
+# Propagate test failures to the caller's exit code so that CI fails the step
+# when integration tests fail (Invoke-Pester otherwise exits successfully
+# regardless of test results).
+if ( $result.FailedCount -gt 0 ) {
+    write-verbose ("Integration test failures: {0}" -f $result.FailedCount)
+    exit $result.FailedCount
+}
+
+exit 0
 
